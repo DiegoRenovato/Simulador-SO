@@ -14,8 +14,6 @@
 #endif
 using namespace std;
 
-constexpr int SPLIT_MIN = 32;  // Tamaño mínimo de split (KB)
-
 struct Bloque {            // Un bloque de memoria: proceso (id>0) o hueco (id==0)
     int id;
     int tamano;            // KB
@@ -34,6 +32,18 @@ struct Config {
     int cuantoMaxProceso = 10; // Cuanto máximo que puede pedir un proceso
     Algoritmo alg = Algoritmo::PRIMER_AJUSTE;
     int velocidadSimi = 1000;      // Velocidad inicial
+};
+
+// ---- NUEVO: resultados de una simulación (pantalla de estadísticas) ----
+struct Estadisticas {
+    Config cfg;                 // configuración con la que se simuló
+    int ciclos = 0;
+    int admitidos = 0;          // procesos que lograron entrar a memoria
+    int terminados = 0;
+    double tiempoMedio = 0;     // ciclos desde la creación hasta terminar
+    double ocupMedia = 0;       // % de ocupación de memoria promedio
+    double ocupMax = 0;         // % de ocupación máxima
+    int unidadesCPU = 0;        // unidades de cuanto realmente ejecutadas
 };
 
 // ---- NUEVO: copia del estado que usa la interfaz para dibujar ----
@@ -119,13 +129,12 @@ public:
     Simulador(Config c, Control& k);
     void ejecutarCiclo();
     void correr();
-    void estadisticas() const;
+    void estadisticas() const;          // versión de consola (ya no se usa con la GUI)
+    Estadisticas obtenerEstadisticas() const;   // NUEVO: para la pantalla de estadísticas
     Snapshot obtenerSnapshot() const;   // NUEVO: lo llama el hilo de la ventana
 };
 
-int leerEntero(const string& msg, int lo, int hi);
 string repetir(const string& s, int n);
 int velocidadAMs(Velocidad);
-Config configurar();
 
 #endif

@@ -48,13 +48,12 @@ Memoria::It Memoria::asignar(Bloque p, Algoritmo alg) {
     It h = buscar(p.tamano, alg);
     if (h == bloques.end()) return h;
     int resto = h->tamano - p.tamano;
-    if (resto >= SPLIT_MIN) {              // split: proceso + hueco sobrante
+    if (resto > 0) {                       // el proceso entra y sobra un hueco
         It nuevo = bloques.insert(h, p);
         h->tamano = resto;
         return nuevo;
     }
-    p.tamano = h->tamano;                  // sin split: el proceso ocupa todo el hueco
-    *h = p;
+    *h = p;                                // ajuste exacto: ocupa todo el hueco
     return h;
 }
 
@@ -106,7 +105,7 @@ Simulador::Simulador(Config c, Control& k) : cfg(c), ctl(k), mem(c.memoriaKB) {
 }
 
 Bloque Simulador::generarProceso() {
-    uniform_int_distribution<int> t(SPLIT_MIN, min(cfg.tamMaxProceso, cfg.memoriaKB));
+    uniform_int_distribution<int> t(1, min(cfg.tamMaxProceso, cfg.memoriaKB));
     uniform_int_distribution<int> q(1, cfg.cuantoMaxProceso);
     return Bloque{siguienteId++, t(rng), q(rng), ciclo};
 }
@@ -211,6 +210,21 @@ Snapshot Simulador::obtenerSnapshot() const {
     return s;
 }
 
+// NUEVO: resumen de la simulación para la pantalla de estadísticas
+Estadisticas Simulador::obtenerEstadisticas() const {
+    lock_guard<mutex> lk(mtx);
+    Estadisticas e;
+    e.cfg = cfg;
+    e.ciclos = ciclo;
+    e.admitidos = siguienteId - 2;      // siempre hay 1 proceso pendiente ya generado
+    e.terminados = terminados;
+    e.tiempoMedio = terminados ? (double)sumaTurnaround / terminados : 0.0;
+    e.ocupMedia = ciclo ? sumaOcupacion / ciclo : 0.0;
+    e.ocupMax = ocupacionMax;
+    e.unidadesCPU = unidadesCPU;
+    return e;
+}
+
 void Simulador::correr() {
     cout << "\nMemoria inicial:\n";
     mem.imprimir();
@@ -255,44 +269,4 @@ int velocidadAMs(Velocidad v) {
         case Velocidad::RAPIDO: return 500;
     }
     return 2000; // fallback
-}
-
-
-int leerEntero(const string& msg, int lo, int hi) {
-    int v;
-    while (true) {
-        if(hi == 8)
-        cout << msg << ": ";
-        else
-        //cout << msg << " [" << lo << "-" << hi << "]: ";
-        cout << msg << ": ";
-        if (cin >> v && v >= lo && v <= hi) return v;
-        if (cin.eof()) exit(0);
-        cin.clear();
-        cin.ignore(10000, '\n');
-        cout << "  Valor inválido.\n";
-    }
-}
-
-Config configurar() {
-    Config c;
-    random_device rd;
-    mt19937 gen(rd());
-    uniform_int_distribution<> distrib(1000, 2500);
-    cout << "╔══════════════════════════════════╗\n";
-    cout << "║              SIMI OS             ║\n";
-    cout << "╚══════════════════════════════════╝\n";
-    int m = leerEntero("Tamaño de memoria en MB (1, 4 u 8)", 1, 8);
-    while (m != 1 && m != 4 && m != 8) m = leerEntero("Solo 1, 4 u 8 MB", 1, 8);
-    c.memoriaKB = m * 1024;
-    c.cuantoSistema    = leerEntero("Cuanto del sistema", 1, 100);
-    c.tamMaxProceso    = leerEntero("Tamaño máximo de proceso (KB)", SPLIT_MIN, c.memoriaKB);
-    c.cuantoMaxProceso = leerEntero("Cuanto máximo por proceso", 1, 1000);
-    cout << "Algoritmo: \n1) Primer Ajuste \n2) Mejor Ajuste\n";
-    c.alg = (Algoritmo)leerEntero("Elige", 1, 2);
-    cout << "Velocidad de Simulación: \n1) Lento \n2) Medio \n3) Rapido \n";
-    c.velocidadSimi = velocidadAMs((Velocidad)leerEntero("Elige" , 1, 3));
-    cin.ignore(10000, '\n');
-    cout << "\nAbriendo ventana... controles: [P] Pausa  [S] Salir  [+/-] Velocidad\n";
-    return c;
 }

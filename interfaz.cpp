@@ -93,26 +93,25 @@ void boton(sf::RenderTarget& w, const sf::Font& f, const string& txt,
     textoCentrado(w, f, txt, x + ancho / 2, y + alto / 2 - tam * 0.7f, tam, activo ? C_OSCURO : C_TEXTO);
 }
 
-// Campo numérico editable (clic para escribir, o botones - / +)
+// Campo numérico editable (clic para escribir, o botones - / +). Solo enteros positivos.
 struct Campo {
     string etiqueta;
-    int valor, minimo, maximo, paso;
+    int valor;          // 0 = sin definir
+    int paso;           // cuánto suben/bajan los botones - y +
     string buffer;
     bool foco = false;
 };
 
 void confirmar(Campo& c) {
-    if (!c.buffer.empty()) {
-        long v = stol(c.buffer);
-        c.valor = (v == 0) ? 0 : (int)max<long>(c.minimo, min<long>(c.maximo, v));   // 0 = sin definir
-    }
+    if (!c.buffer.empty()) c.valor = (int)stol(c.buffer);   // el buffer solo tiene dígitos (máx. 9)
     c.buffer = to_string(c.valor);
     c.foco = false;
 }
 
 void moverCampo(Campo& c, int dir) {
     if (c.valor == 0 && dir < 0) return;    // desde 0 no se baja más
-    c.valor = max(c.minimo, min(c.maximo, c.valor + dir * c.paso));
+    long nuevo = (long)c.valor + (long)dir * c.paso;
+    c.valor = (int)max(1L, min(999999999L, nuevo));
     c.buffer = to_string(c.valor);
 }
 
@@ -142,7 +141,7 @@ void dibujar(sf::RenderTarget& w, const sf::Font& f, const Snapshot& s, int desp
     if (s.pausa) texto(w, f, "PAUSA", 25, 54, 18, C_ROJO);
     else         texto(w, f, "Corriendo", 25, 54, 18, C_TENUE);
     texto(w, f, "[P] Pausa    [S] Salir    [+/-] Velocidad", 320, 54, 16, C_TENUE);
-    texto(w, f, "Vel: " + to_string(s.velocidadMs) + " ms/ciclo", 810, 54, 16, C_TENUE);
+    texto(w, f, "Vel: " + to_string(s.velocidadMs) + " ms", 810, 54, 16, C_TENUE);
 
     // ============ 2) Panel de eventos ============
     caja(w, 10, 100, 1080, 72);
@@ -252,23 +251,26 @@ void ajustarVista(sf::RenderWindow& w) {
 // =====================================================================
 bool pantallaConfiguracion(sf::RenderWindow& w, const sf::Font& f, Config& cfg) {
     const int MEMS[3] = {1, 4, 8};
-    int memMB = (cfg.memoriaKB / 1024 == 1 || cfg.memoriaKB / 1024 == 8) ? cfg.memoriaKB / 1024 : 4;
-    int alg = (cfg.alg == Algoritmo::MEJOR_AJUSTE) ? 2 : 1;
-    int vel = 2;   // 1 lento, 2 medio, 3 rápido
 
-    Campo cuantoSis {"Cuanto del sistema",            0,                    1,         100,        1};
-    Campo tamMax    {"Tamaño máximo de proceso (KB)", 0,                    SPLIT_MIN, memMB*1024, 32};
-    Campo cuantoMax {"Cuanto máximo por proceso",     0,                    1,         1000,       1};
+    // Se recuerdan los últimos valores para repetir simulaciones sin escribir todo otra vez
+    // (la primera vez los campos numéricos empiezan en 0)
+    static int sMem = 4, sAlg = 1, sVel = 2, sCS = 0, sTM = 0, sCM = 0;
+    int memMB = sMem, alg = sAlg, vel = sVel;   // vel: 1 lento, 2 medio, 3 rápido
+
+    Campo cuantoSis {"Cuanto del sistema",            sCS, 1};
+    Campo tamMax    {"Tamaño máximo de proceso (KB)", sTM, 10};
+    Campo cuantoMax {"Cuanto máximo por proceso",     sCM, 1};
     Campo* campos[3] = {&cuantoSis, &tamMax, &cuantoMax};
-    for (Campo* c : campos) { c->buffer = to_string(c->valor); }
-    confirmar(tamMax);
+    for (Campo* c : campos) c->buffer = to_string(c->valor);
 
     const float X_OPC = 520.f;
     const float Y_MEM = 130.f, Y_ALG = 190.f, Y_VEL = 250.f, Y_CAMPO0 = 325.f, SEP_CAMPO = 55.f;
     const float INI_X = 400.f, INI_Y = 515.f, INI_W = 300.f, INI_H = 50.f;
 
     sf::Clock reloj;
-    bool intento = false;   // se intentó iniciar con algún campo en 0
+    bool intento = false;       // se intentó iniciar con algún campo en 0
+    string msgError;            // aviso temporal al escribir algo que no es un entero
+    float errorHasta = 0.f;
 
     while (w.isOpen()) {
         bool iniciar = false;
@@ -285,11 +287,17 @@ bool pantallaConfiguracion(sf::RenderWindow& w, const sf::Font& f, Config& cfg) 
                 Campo* foco = nullptr;
                 for (Campo* c : campos) if (c->foco) foco = c;
                 if (t->unicode >= '0' && t->unicode <= '9') {
-                    if (foco && foco->buffer.size() < 5) foco->buffer += (char)t->unicode;
+                    if (foco) {
+                        if (foco->buffer.size() < 9) foco->buffer += (char)t->unicode;
+                        else { msgError = "Máximo 9 dígitos"; errorHasta = reloj.getElapsedTime().asSeconds() + 2.5f; }
+                    }
                 } else if (t->unicode == 8) {                       // retroceso
                     if (foco && !foco->buffer.empty()) foco->buffer.pop_back();
                 } else if (t->unicode == 13) {                      // Enter
                     if (foco) confirmar(*foco); else iniciar = true;
+                } else if (t->unicode >= 32 && foco) {              // '.', ',', '-', letras...
+                    msgError = "Solo se permiten números enteros positivos (sin decimales)";
+                    errorHasta = reloj.getElapsedTime().asSeconds() + 2.5f;
                 }
             } else if (const auto* m = event->getIf<sf::Event::MouseButtonPressed>()) {
                 if (m->button != sf::Mouse::Button::Left) continue;
@@ -298,11 +306,7 @@ bool pantallaConfiguracion(sf::RenderWindow& w, const sf::Font& f, Config& cfg) 
                 for (Campo* c : campos) confirmar(*c);              // valida y quita el foco
 
                 for (int i = 0; i < 3; ++i)
-                    if (dentro(p, X_OPC + 132.f * i, Y_MEM, 120, 38)) {
-                        memMB = MEMS[i];
-                        tamMax.maximo = memMB * 1024;
-                        confirmar(tamMax);
-                    }
+                    if (dentro(p, X_OPC + 132.f * i, Y_MEM, 120, 38)) memMB = MEMS[i];
                 for (int i = 0; i < 2; ++i)
                     if (dentro(p, X_OPC + 202.f * i, Y_ALG, 190, 38)) alg = i + 1;
                 for (int i = 0; i < 3; ++i)
@@ -326,6 +330,9 @@ bool pantallaConfiguracion(sf::RenderWindow& w, const sf::Font& f, Config& cfg) 
             if (hayCero) { intento = true; iniciar = false; }
         }
         if (iniciar) {
+            sMem = memMB; sAlg = alg; sVel = vel;
+            sCS = cuantoSis.valor; sTM = tamMax.valor; sCM = cuantoMax.valor;
+
             cfg.memoriaKB        = memMB * 1024;
             cfg.alg              = (Algoritmo)alg;
             cfg.cuantoSistema    = cuantoSis.valor;
@@ -375,13 +382,14 @@ bool pantallaConfiguracion(sf::RenderWindow& w, const sf::Font& f, Config& cfg) 
                  falta ? C_ROJO : (c.foco ? C_ACENTO : C_BORDE), (falta || c.foco) ? 2.f : 1.f);
             texto(w, f, c.buffer + ((c.foco && parpadeo) ? "|" : ""), X_OPC + 54.f, y + 8, 18);
             boton(w, f, "+", X_OPC + 178.f, y, 36, 38, false, dentro(mp, X_OPC + 178.f, y, 36, 38), 20);
-            texto(w, f, "(" + to_string(c.minimo) + " - " + to_string(c.maximo) + ")",
-                  X_OPC + 228.f, y + 11, 14, C_TENUE);
+            texto(w, f, "(entero > 0)", X_OPC + 228.f, y + 11, 14, C_TENUE);
         }
 
         bool hayCeroAhora = cuantoSis.valor == 0 || tamMax.valor == 0 || cuantoMax.valor == 0;
         if (!hayCeroAhora) intento = false;
-        if (intento)
+        if (reloj.getElapsedTime().asSeconds() < errorHasta)
+            textoCentrado(w, f, msgError, VENTANA_ANCHO / 2.f, 483, 15, C_ROJO);
+        else if (intento)
             textoCentrado(w, f, "Escribe un valor mayor a 0 en los campos marcados en rojo",
                           VENTANA_ANCHO / 2.f, 483, 15, C_ROJO);
 
@@ -391,6 +399,79 @@ bool pantallaConfiguracion(sf::RenderWindow& w, const sf::Font& f, Config& cfg) 
 
         textoCentrado(w, f, "Enter: iniciar   |   Esc: salir   |   Clic en un número para escribirlo",
                       VENTANA_ANCHO / 2.f, 642, 14, C_TENUE);
+
+        w.display();
+    }
+    return false;
+}
+
+// =====================================================================
+//  Pantalla de estadísticas (al salir de la simulación con [S])
+//  true = nueva simulación (volver a la configuración), false = salir del programa
+// =====================================================================
+bool pantallaEstadisticas(sf::RenderWindow& w, const sf::Font& f, const Estadisticas& e) {
+    const float BTN_W = 270.f, BTN_H = 50.f, BTN_Y = 565.f;
+    const float BTN1_X = 265.f, BTN2_X = 565.f;
+
+    while (w.isOpen()) {
+        while (const std::optional event = w.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) {
+                w.close();
+                return false;
+            } else if (event->is<sf::Event::Resized>()) {
+                ajustarVista(w);
+            } else if (const auto* k = event->getIf<sf::Event::KeyPressed>()) {
+                if (k->code == sf::Keyboard::Key::Escape) return false;
+            } else if (const auto* t = event->getIf<sf::Event::TextEntered>()) {
+                // Enter, espacio o C: continuar (se usa TextEntered para que no quede un Enter
+                // pendiente que active "Iniciar" en la pantalla de configuración)
+                if (t->unicode == 13 || t->unicode == ' ' || t->unicode == 'c' || t->unicode == 'C')
+                    return true;
+            } else if (const auto* m = event->getIf<sf::Event::MouseButtonPressed>()) {
+                if (m->button != sf::Mouse::Button::Left) continue;
+                sf::Vector2f p = w.mapPixelToCoords(m->position);
+                if (dentro(p, BTN1_X, BTN_Y, BTN_W, BTN_H)) return true;
+                if (dentro(p, BTN2_X, BTN_Y, BTN_W, BTN_H)) return false;
+            }
+        }
+
+        w.clear(C_FONDO);
+        sf::Vector2f mp = w.mapPixelToCoords(sf::Mouse::getPosition(w));
+
+        textoCentrado(w, f, "Estadísticas de la simulación", VENTANA_ANCHO / 2.f, 28, 34, C_ACENTO);
+        caja(w, 150, 85, 800, 460);
+
+        auto fila = [&](const string& etiqueta, const string& valor, float y) {
+            texto(w, f, etiqueta, 190, y, 19, C_TEXTO);
+            texto(w, f, valor,    640, y, 19, C_ACENTO);
+        };
+
+        texto(w, f, "Resultados", 190, 105, 20, C_ACENTO);
+        fila("Ciclos simulados",                to_string(e.ciclos),            145);
+        fila("Procesos que entraron a memoria", to_string(e.admitidos),         181);
+        fila("Procesos atendidos (terminados)", to_string(e.terminados),        217);
+        fila("Tiempo medio de atención",        num(e.tiempoMedio, 2) + " ciclos", 253);
+
+        texto(w, f, "Memoria y CPU", 190, 305, 20, C_ACENTO);
+        fila("Ocupación media de memoria",      num(e.ocupMedia, 1) + " %",     345);
+        fila("Ocupación máxima de memoria",     num(e.ocupMax, 1) + " %",       381);
+        fila("Unidades de CPU ejecutadas",      to_string(e.unidadesCPU),       417);
+
+        texto(w, f, "Configuración usada", 190, 462, 16, C_TENUE);
+        texto(w, f, "Memoria: " + to_string(e.cfg.memoriaKB) + " KB   |   Algoritmo: " +
+                    nombreAlgoritmo(e.cfg.alg) + "   |   Cuanto sistema: " + to_string(e.cfg.cuantoSistema),
+              190, 486, 15, C_TENUE);
+        texto(w, f, "Tamaño máx. proceso: " + to_string(e.cfg.tamMaxProceso) + " KB   |   Cuanto máx. proceso: " +
+                    to_string(e.cfg.cuantoMaxProceso),
+              190, 508, 15, C_TENUE);
+
+        boton(w, f, "Nueva simulación (Enter)", BTN1_X, BTN_Y, BTN_W, BTN_H, true,
+              dentro(mp, BTN1_X, BTN_Y, BTN_W, BTN_H), 17);
+        boton(w, f, "Salir del programa (Esc)", BTN2_X, BTN_Y, BTN_W, BTN_H, false,
+              dentro(mp, BTN2_X, BTN_Y, BTN_W, BTN_H), 17);
+
+        textoCentrado(w, f, "Enter: nueva simulación   |   Esc: salir del programa",
+                      VENTANA_ANCHO / 2.f, 632, 14, C_TENUE);
 
         w.display();
     }

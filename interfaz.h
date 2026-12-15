@@ -14,6 +14,7 @@ constexpr int   FILAS_COLA = 7;   // filas visibles a la vez
 bool cargarFuente(sf::Font& f);
 void ajustarVista(sf::RenderWindow& w);   // mantiene la proporción al redimensionar la ventana
 bool pantallaConfiguracion(sf::RenderWindow& w, const sf::Font& f, Config& cfg);  // false = el usuario cerró
+bool pantallaEstadisticas(sf::RenderWindow& w, const sf::Font& f, const Estadisticas& e);  // true = nueva simulación, false = salir
 void dibujar(sf::RenderTarget& w, const sf::Font& f, const Snapshot& s, int desplazaCola);
 
 #endif
