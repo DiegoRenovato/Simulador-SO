@@ -20,9 +20,14 @@ Memoria::It Memoria::primerAjuste(int tam) {
     return bloques.end();
 }
 
+// Mejor ajuste: el hueco más pequeño donde cabe
 Memoria::It Memoria::mejorAjuste(int tam) {
-    (void)tam;
-    return bloques.end();   // pendiente de implementar
+    It mejor = bloques.end();
+    for (It it = bloques.begin(); it != bloques.end(); ++it)
+        if (it->esHueco() && it->tamano >= tam &&
+            (mejor == bloques.end() || it->tamano < mejor->tamano))
+            mejor = it;
+    return mejor;
 }
 
 Memoria::It Memoria::combinado(int tam) {
@@ -228,8 +233,8 @@ int leerEntero(const string& msg, int lo, int hi) {
         if(hi == 8)
         cout << msg << ": ";
         else
-        cout << msg << " [" << lo << "-" << hi << "]: ";
-        //cout << msg << ": ";
+        //cout << msg << " [" << lo << "-" << hi << "]: ";
+        cout << msg << ": ";
         if (cin >> v && v >= lo && v <= hi) return v;
         if (cin.eof()) exit(0);
         cin.clear();
@@ -252,7 +257,7 @@ Config configurar() {
     c.cuantoSistema    = leerEntero("Cuanto del sistema", 1, 100);
     c.tamMaxProceso    = leerEntero("Tamaño máximo de proceso (KB)", SPLIT_MIN, c.memoriaKB);
     c.cuantoMaxProceso = leerEntero("Cuanto máximo por proceso", 1, 1000);
-    cout << "Algoritmo: \n1) Primer Ajuste \n2) Mejor Ajuste (no funciona)\n";
+    cout << "Algoritmo: \n1) Primer Ajuste \n2) Mejor Ajuste\n";
     c.alg = (Algoritmo)leerEntero("Elige", 1, 2);
     cout << "Velocidad de Simulación: \n1) Lento \n2) Medio \n3) Rapido \n";
     c.velocidadSimi = velocidadAMs((Velocidad)leerEntero("Elige" , 1, 3));
