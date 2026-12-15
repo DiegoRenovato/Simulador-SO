@@ -1,4 +1,4 @@
-#include "simuladorSO.h"
+#include "SimuladorOS.h"
 
 // =====================================================================
 //Primer Ajuste
@@ -9,9 +9,10 @@ string aTexto(const Bloque& b) {
            to_string(b.cuanto) + "]";
 }
 
+
 Memoria::Memoria(int t) : total(t) { bloques.push_back({0, t, 0}); }
 
-// ===================== ALGORITMOS DE COLOCACION ======================
+// ===================== ALGORITMOS DE COLOCACIÓN ======================
 // Primer ajuste: primer hueco donde cabe
 Memoria::It Memoria::primerAjuste(int tam) {
     for (It it = bloques.begin(); it != bloques.end(); ++it)
@@ -52,10 +53,10 @@ Memoria::It Memoria::asignar(Bloque p, Algoritmo alg) {
     return h;
 }
 
-// Convierte el bloque en hueco (sin fusionar todavia)
+// Convierte el bloque en hueco (sin fusionar todavía)
 void Memoria::descargar(It it) { it->id = 0; it->cuanto = 0; }
 
-// Fusiona huecos contiguos. true si hubo al menos una fusion
+// Fusiona huecos contiguos. true si hubo al menos una fusión.
 bool Memoria::condensar() {
     bool hubo = false;
     for (It it = bloques.begin(); it != bloques.end();) {
@@ -85,10 +86,10 @@ void hiloComandos(Control& c) {
     while (!c.salir && getline(cin, linea)) {
         if (linea.empty()) continue;
         switch (linea[0]) {
-            case '+': c.retardoMs = max(0, c.retardoMs.load() - 250); break; // mas rapido
-            case '-': c.retardoMs = c.retardoMs.load() + 250;         break; // mas lento
+            case '+': c.velocidadSimi = max(0, c.velocidadSimi.load() - 250); break; // más rápido
+            case '-': c.velocidadSimi = c.velocidadSimi.load() + 250;         break; // más lento
             case 'p': case 'P': c.pausa = !c.pausa;                   break;
-            case 'q': case 'Q': c.salir = true;                       break;
+            case 's': case 'S': c.salir = true;                       break;
         }
     }
     c.salir = true; // EOF o 'q'
@@ -115,11 +116,11 @@ void Simulador::imprimirCola() const {
 void Simulador::entrarProceso() {
     auto it = mem.asignar(pendiente, cfg.alg);
     if (it != mem.bloques.end()) {
-        cout << "Entra Proceso " << aTexto(*it) << "\n";
+        cout << "\nEntra Proceso " << aTexto(*it) << "\n";
         colaRR.push_back(it);          // entra a la cola de listos
         pendiente = generarProceso();
     } else {
-        cout << "Proceso " << aTexto(pendiente)
+        cout << "\nProceso " << aTexto(pendiente)
              << " en espera (no hay hueco suficiente)\n";
     }
     mem.imprimir();
@@ -160,19 +161,7 @@ void Simulador::planificar() {
 }
 
 void Simulador::ejecutarCiclo() {
-    int anchoInterno = 34;
     ciclo++;
-    int espacios = anchoInterno - (6 + to_string(ciclo).length());
-    int izq = espacios / 2;
-    int der = espacios - izq;
-
-    cout << "\n\n╔══════════════════════════════════╗\n";
-    cout << "║"
-         << string(izq, ' ')
-         << "Ciclo " << ciclo
-         << string(der, ' ')
-         << "║\n";
-    cout << "╚══════════════════════════════════╝\n";
 
     entrarProceso();   // 1) memoria
     planificar();      // 2) Round Robin
@@ -180,9 +169,10 @@ void Simulador::ejecutarCiclo() {
     double ocup = 100.0 * mem.ocupado() / mem.total;
     sumaOcupacion += ocup;
     ocupacionMax = max(ocup, ocupacionMax);
-    cout << fixed << setprecision(1) << "Ocupación de memoria: " << ocup
-         << "% | Terminados: " << terminados
-         << " | ([+] rápido [-] lento [p] pausa [q] salir) + [Enter]\n";
+    //cout << fixed << setprecision(1) << "Ocupación de memoria: " << ocup
+      //   << "% | Terminados: " << terminados
+        // << " | ([+] rápido [-] lento [p] pausa [q] salir) + [Enter]\n";
+         
 }
 
 void Simulador::correr() {
@@ -191,8 +181,8 @@ void Simulador::correr() {
     while (!ctl.salir) {
         if (ctl.pausa) { this_thread::sleep_for(chrono::milliseconds(100)); continue; }
         ejecutarCiclo();
-        int restante = ctl.retardoMs;
-        while (restante > 0 && !ctl.salir) {   // espera "cortada" para responder rapido
+        int restante = ctl.velocidadSimi;
+        while (restante > 0 && !ctl.salir) {   // espera "cortada" para responder rápido
             int paso = min(restante, 50);
             this_thread::sleep_for(chrono::milliseconds(paso));
             restante -= paso;
@@ -209,16 +199,37 @@ void Simulador::estadisticas() const {
     cout << "Procesos atendidos (terminados): " << terminados << "\n";
     cout << "Tiempo medio de atención:      "
          << (terminados ? (double)sumaTurnaround / terminados : 0.0) << " ciclos\n";
-    cout << "Ocupación media de memoria:    "
-         << (ciclo ? sumaOcupacion / ciclo : 0.0) << " %\n";
-    cout << "Ocupación máxima de memoria:   " << ocupacionMax << " %\n";
-    cout << "Unidades de CPU ejecutadas:    " << unidadesCPU << "\n";
+    //cout << "Ocupación media de memoria:    "
+      //   << (ciclo ? sumaOcupacion / ciclo : 0.0) << " %\n";
+    //cout << "Ocupación máxima de memoria:   " << ocupacionMax << " %\n";
+    //cout << "Unidades de CPU ejecutadas:    " << unidadesCPU << "\n";
 }
+
+string repetir(const string& s, int n) {
+    string r;
+    r.reserve(s.size() * n);
+    for (int i = 0; i < n; ++i) r += s;
+    return r;
+}
+
+int velocidadAMs(Velocidad v) {
+    switch (v) {
+        case Velocidad::LENTO:  return 2500;
+        case Velocidad::MEDIO:  return 1500;
+        case Velocidad::RAPIDO: return 500;
+    }
+    return 2000; // fallback
+}
+
 
 int leerEntero(const string& msg, int lo, int hi) {
     int v;
     while (true) {
+        if(hi == 8)
+        cout << msg << ": ";
+        else
         cout << msg << " [" << lo << "-" << hi << "]: ";
+        //cout << msg << ": ";
         if (cin >> v && v >= lo && v <= hi) return v;
         if (cin.eof()) exit(0);
         cin.clear();
@@ -229,8 +240,11 @@ int leerEntero(const string& msg, int lo, int hi) {
 
 Config configurar() {
     Config c;
+    random_device rd;
+    mt19937 gen(rd());
+    uniform_int_distribution<> distrib(1000, 2500);
     cout << "╔══════════════════════════════════╗\n";
-    cout << "║           Simulador SO           ║\n";
+    cout << "║              SIMI OS             ║\n";
     cout << "╚══════════════════════════════════╝\n";
     int m = leerEntero("Tamaño de memoria en MB (1, 4 u 8)", 1, 8);
     while (m != 1 && m != 4 && m != 8) m = leerEntero("Solo 1, 4 u 8 MB", 1, 8);
@@ -238,9 +252,16 @@ Config configurar() {
     c.cuantoSistema    = leerEntero("Cuanto del sistema", 1, 100);
     c.tamMaxProceso    = leerEntero("Tamaño máximo de proceso (KB)", SPLIT_MIN, c.memoriaKB);
     c.cuantoMaxProceso = leerEntero("Cuanto máximo por proceso", 1, 1000);
-    cout << "Algoritmo: \n1) Primer Ajuste  \n2) Mejor Ajuste  \n3) Combinado\n";
-    c.alg = (Algoritmo)leerEntero("Elige", 1, 3);
-    c.retardoMs = leerEntero("Retardo inicial entre ciclos (ms)", 0, 10000);
+    cout << "Algoritmo: \n1) Primer Ajuste \n2) Mejor Ajuste (no funciona)\n";
+    c.alg = (Algoritmo)leerEntero("Elige", 1, 2);
+    cout << "Velocidad de Simulación: \n1) Lento \n2) Medio \n3) Rapido \n";
+    c.velocidadSimi = velocidadAMs((Velocidad)leerEntero("Elige" , 1, 3));
     cin.ignore(10000, '\n');
+    cout << "\n╔" << repetir("═", 77) << "╗\n";
+    cout << "║ [s] Salir\t";
+    cout << "[p] Pausa\t";
+    cout << "[+] Aumentar velocidad\t";
+    cout << "[-] Reducir velocidad ║\n";
+    cout << "╚" << repetir("═", 77) << "╝\n";
     return c;
 }

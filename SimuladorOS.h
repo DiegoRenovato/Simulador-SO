@@ -1,30 +1,30 @@
-#ifndef SIMULADORSO_H
-#define SIMULADORSO_H
+#ifndef SIMULADOROS_H
+#define SIMULADOROS_H
 
 #include <bits/stdc++.h>
 #include <windows.h>
 using namespace std;
 
-
-constexpr int SPLIT_MIN = 32;  // Tamaño minimo de split (KB)
+constexpr int SPLIT_MIN = 32;  // Tamaño mínimo de split (KB)
 
 struct Bloque {            // Un bloque de memoria: proceso (id>0) o hueco (id==0)
     int id;
     int tamano;            // KB
     int cuanto;            // cuanto RESTANTE del proceso (0 en huecos)
-    int creado = 0;        // ciclo en que se genero (para estadisticas)
+    int creado = 0;        // ciclo en que se generó (para estadísticas)
     bool esHueco() const { return id == 0; }
 };
 
 enum class Algoritmo { PRIMER_AJUSTE = 1, MEJOR_AJUSTE = 2, COMBINADO = 3 };
+enum class Velocidad {LENTO = 1, MEDIO = 2, RAPIDO = 3};
 
 struct Config {
     int memoriaKB = 4096;      // 1024, 4096 u 8192
     int cuantoSistema = 2;     // Cuanto del sistema (Round Robin)
-    int tamMaxProceso = 600;   // Tamaño maximo de un proceso (KB)
-    int cuantoMaxProceso = 10; // Cuanto maximo que puede pedir un proceso
+    int tamMaxProceso = 600;   // Tamaño máximo de un proceso (KB)
+    int cuantoMaxProceso = 10; // Cuanto máximo que puede pedir un proceso
     Algoritmo alg = Algoritmo::PRIMER_AJUSTE;
-    int retardoMs = 1000;      // Velocidad inicial
+    int velocidadSimi = 1000;      // Velocidad inicial
 };
 
 string aTexto(const Bloque& b);
@@ -38,7 +38,7 @@ public:
     explicit Memoria(int t);
 
     It primerAjuste(int tam);              // primer hueco donde cabe
-    It mejorAjuste(int tam);               // hueco mas pequeño donde cabe
+    It mejorAjuste(int tam);               // hueco más pequeño donde cabe
     It combinado(int tam);                 // primer ajuste + mejor ajuste
     It buscar(int tam, Algoritmo alg);     // despacha al algoritmo elegido
 
@@ -50,7 +50,7 @@ public:
 };
 
 struct Control {
-    atomic<int>  retardoMs{1000};
+    atomic<int>  velocidadSimi{1000};
     atomic<bool> pausa{false};
     atomic<bool> salir{false};
 };
@@ -67,10 +67,10 @@ class Simulador {
     int ciclo = 0;
     mt19937 rng{random_device{}()};
 
-    // Estadisticas
+    // Estadísticas
     int terminados = 0;
-    long long sumaTurnaround = 0;    // ciclos desde creacion hasta terminar
-    double sumaOcupacion = 0;        // % de ocupacion acumulado por ciclo
+    long long sumaTurnaround = 0;    // ciclos desde creación hasta terminar
+    double sumaOcupacion = 0;        // % de ocupación acumulado por ciclo
     double ocupacionMax = 0;
     int unidadesCPU = 0;             // unidades de cuanto realmente ejecutadas
 
@@ -87,6 +87,8 @@ public:
 };
 
 int leerEntero(const string& msg, int lo, int hi);
+string repetir(const string& s, int n);
+int velocidadAMS(Velocidad);
 Config configurar();
 
 #endif

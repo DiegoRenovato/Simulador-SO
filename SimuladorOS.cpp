@@ -1,8 +1,6 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+#include "SimuladorOS.h"
 
-#include "simuladorSO.h"
+#define NOMINMAX
 
 #ifdef _WIN32
 #include <windows.h>
@@ -16,7 +14,7 @@ int main() {
 
     Config cfg = configurar();
     Control ctl;
-    ctl.retardoMs = cfg.retardoMs;
+    ctl.velocidadSimi = cfg.velocidadSimi;
 
     Simulador sim(cfg, ctl);
     thread entrada(hiloComandos, ref(ctl));  // lee +, -, p, q mientras corre
