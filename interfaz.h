@@ -12,6 +12,8 @@ constexpr float COLA_X = 550, COLA_Y = 182, COLA_ANCHO = 540, COLA_ALTO = 230;
 constexpr int   FILAS_COLA = 7;   // filas visibles a la vez
 
 bool cargarFuente(sf::Font& f);
+void ajustarVista(sf::RenderWindow& w);   // mantiene la proporción al redimensionar la ventana
+bool pantallaConfiguracion(sf::RenderWindow& w, const sf::Font& f, Config& cfg);  // false = el usuario cerró
 void dibujar(sf::RenderTarget& w, const sf::Font& f, const Snapshot& s, int desplazaCola);
 
 #endif

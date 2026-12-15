@@ -7,11 +7,11 @@ int main() {
     SetConsoleCP(CP_UTF8);
 #endif
 
-    // 1) Configuración por consola (igual que antes)
-    Config cfg = configurar();
-    Control ctl;
-    ctl.velocidadSimi = cfg.velocidadSimi;
-    Simulador sim(cfg, ctl);
+    // Ventana redimensionable (estilo por defecto: barra, minimizar/maximizar y cerrar)
+    sf::RenderWindow window(sf::VideoMode({VENTANA_ANCHO, VENTANA_ALTO}), "SIMI OS");
+    window.setFramerateLimit(60);
+    window.setMinimumSize(sf::Vector2u{800, 490});
+    ajustarVista(window);
 
     sf::Font fuente;
     if (!cargarFuente(fuente)) {
@@ -19,12 +19,16 @@ int main() {
         return 1;
     }
 
+    // 1) Pantalla de configuración
+    Config cfg;
+    if (!pantallaConfiguracion(window, fuente, cfg)) return 0;   // cerraron la ventana
+
+    Control ctl;
+    ctl.velocidadSimi = cfg.velocidadSimi;
+    Simulador sim(cfg, ctl);
+
     // 2) La simulación corre en su propio hilo; la ventana en el hilo principal
     thread hiloSim([&] { sim.correr(); });
-
-    sf::RenderWindow window(sf::VideoMode({VENTANA_ANCHO, VENTANA_ALTO}), "SIMI OS",
-                            sf::Style::Titlebar | sf::Style::Close);
-    window.setFramerateLimit(60);
 
     int desplazaCola = 0;   // primera fila visible de la cola RR
 
@@ -32,16 +36,17 @@ int main() {
         while (const std::optional event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) {
                 ctl.salir = true;
+            } else if (event->is<sf::Event::Resized>()) {
+                ajustarVista(window);
             } else if (const auto* r = event->getIf<sf::Event::MouseWheelScrolled>()) {
                 // rueda del ratón: solo cuando el cursor está sobre el panel de la cola
-                float mx = (float)r->position.x, my = (float)r->position.y;
-                if (mx >= COLA_X && mx <= COLA_X + COLA_ANCHO &&
-                    my >= COLA_Y && my <= COLA_Y + COLA_ALTO)
+                sf::Vector2f p = window.mapPixelToCoords(r->position);
+                if (p.x >= COLA_X && p.x <= COLA_X + COLA_ANCHO &&
+                    p.y >= COLA_Y && p.y <= COLA_Y + COLA_ALTO)
                     desplazaCola -= (int)(r->delta * 2);   // 2 filas por "clic" de rueda
             } else if (const auto* k = event->getIf<sf::Event::KeyPressed>()) {
-                // alternativa con teclado
-                if (k->code == sf::Keyboard::Key::Up)        desplazaCola -= 1;
-                else if (k->code == sf::Keyboard::Key::Down) desplazaCola += 1;
+                if (k->code == sf::Keyboard::Key::Up)            desplazaCola -= 1;
+                else if (k->code == sf::Keyboard::Key::Down)     desplazaCola += 1;
                 else if (k->code == sf::Keyboard::Key::PageUp)   desplazaCola -= FILAS_COLA;
                 else if (k->code == sf::Keyboard::Key::PageDown) desplazaCola += FILAS_COLA;
             } else if (const auto* t = event->getIf<sf::Event::TextEntered>()) {

@@ -11,6 +11,9 @@ const sf::Color C_ACENTO(255, 210, 80);
 const sf::Color C_ROJO(255, 100, 100);
 const sf::Color C_HUECO(70, 72, 84);
 const sf::Color C_OSCURO(20, 20, 25);
+const sf::Color C_BTN(40, 45, 62);              // botón normal
+const sf::Color C_BTN_HOVER(55, 62, 85);        // botón con el cursor encima
+const sf::Color C_ACENTO_HOVER(255, 225, 120);  // botón "Iniciar" con el cursor encima
 
 // std::string (UTF-8) -> sf::String, para que se vean acentos y la ñ
 sf::String U(const string& s) { return sf::String::fromUtf8(s.begin(), s.end()); }
@@ -76,6 +79,41 @@ void panelProceso(sf::RenderTarget& w, const sf::Font& f, float x, float y,
     } else {
         texto(w, f, vacio, x + 20, y + 68, 15, C_TENUE);
     }
+}
+
+bool dentro(sf::Vector2f p, float x, float y, float ancho, float alto) {
+    return p.x >= x && p.x <= x + ancho && p.y >= y && p.y <= y + alto;
+}
+
+void boton(sf::RenderTarget& w, const sf::Font& f, const string& txt,
+           float x, float y, float ancho, float alto, bool activo, bool hover, unsigned tam = 16) {
+    sf::Color relleno = activo ? C_ACENTO : (hover ? C_BTN_HOVER : C_BTN);
+    sf::Color borde   = activo ? C_ACENTO : (hover ? C_ACENTO : C_BORDE);
+    caja(w, x, y, ancho, alto, relleno, borde, 1.f);
+    textoCentrado(w, f, txt, x + ancho / 2, y + alto / 2 - tam * 0.7f, tam, activo ? C_OSCURO : C_TEXTO);
+}
+
+// Campo numérico editable (clic para escribir, o botones - / +)
+struct Campo {
+    string etiqueta;
+    int valor, minimo, maximo, paso;
+    string buffer;
+    bool foco = false;
+};
+
+void confirmar(Campo& c) {
+    if (!c.buffer.empty()) {
+        long v = stol(c.buffer);
+        c.valor = (v == 0) ? 0 : (int)max<long>(c.minimo, min<long>(c.maximo, v));   // 0 = sin definir
+    }
+    c.buffer = to_string(c.valor);
+    c.foco = false;
+}
+
+void moverCampo(Campo& c, int dir) {
+    if (c.valor == 0 && dir < 0) return;    // desde 0 no se baja más
+    c.valor = max(c.minimo, min(c.maximo, c.valor + dir * c.paso));
+    c.buffer = to_string(c.valor);
 }
 
 } // namespace
@@ -193,4 +231,168 @@ void dibujar(sf::RenderTarget& w, const sf::Font& f, const Snapshot& s, int desp
         caja(w, px + 15, py + 202, 500.f * (float)(s.ocupacion / 100.0), 14,
              s.ocupacion > 85 ? C_ROJO : C_ACENTO, C_BORDE, 0.f);
     }
+}
+
+
+void ajustarVista(sf::RenderWindow& w) {
+    sf::Vector2u t = w.getSize();
+    if (t.x == 0 || t.y == 0) return;
+    float ventana = (float)t.x / (float)t.y;
+    float logica  = (float)VENTANA_ANCHO / (float)VENTANA_ALTO;
+    float vx = 0.f, vy = 0.f, vw = 1.f, vh = 1.f;
+    if (ventana > logica) { vw = logica / ventana; vx = (1.f - vw) / 2.f; }   // barras a los lados
+    else                  { vh = ventana / logica; vy = (1.f - vh) / 2.f; }   // barras arriba/abajo
+    sf::View v(sf::FloatRect({0.f, 0.f}, {(float)VENTANA_ANCHO, (float)VENTANA_ALTO}));
+    v.setViewport(sf::FloatRect({vx, vy}, {vw, vh}));
+    w.setView(v);
+}
+
+// =====================================================================
+//  Pantalla de configuración (reemplaza a configurar() de la consola)
+// =====================================================================
+bool pantallaConfiguracion(sf::RenderWindow& w, const sf::Font& f, Config& cfg) {
+    const int MEMS[3] = {1, 4, 8};
+    int memMB = (cfg.memoriaKB / 1024 == 1 || cfg.memoriaKB / 1024 == 8) ? cfg.memoriaKB / 1024 : 4;
+    int alg = (cfg.alg == Algoritmo::MEJOR_AJUSTE) ? 2 : 1;
+    int vel = 2;   // 1 lento, 2 medio, 3 rápido
+
+    Campo cuantoSis {"Cuanto del sistema",            0,                    1,         100,        1};
+    Campo tamMax    {"Tamaño máximo de proceso (KB)", 0,                    SPLIT_MIN, memMB*1024, 32};
+    Campo cuantoMax {"Cuanto máximo por proceso",     0,                    1,         1000,       1};
+    Campo* campos[3] = {&cuantoSis, &tamMax, &cuantoMax};
+    for (Campo* c : campos) { c->buffer = to_string(c->valor); }
+    confirmar(tamMax);
+
+    const float X_OPC = 520.f;
+    const float Y_MEM = 130.f, Y_ALG = 190.f, Y_VEL = 250.f, Y_CAMPO0 = 325.f, SEP_CAMPO = 55.f;
+    const float INI_X = 400.f, INI_Y = 515.f, INI_W = 300.f, INI_H = 50.f;
+
+    sf::Clock reloj;
+    bool intento = false;   // se intentó iniciar con algún campo en 0
+
+    while (w.isOpen()) {
+        bool iniciar = false;
+
+        while (const std::optional event = w.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) {
+                w.close();
+                return false;
+            } else if (event->is<sf::Event::Resized>()) {
+                ajustarVista(w);
+            } else if (const auto* k = event->getIf<sf::Event::KeyPressed>()) {
+                if (k->code == sf::Keyboard::Key::Escape) { w.close(); return false; }
+            } else if (const auto* t = event->getIf<sf::Event::TextEntered>()) {
+                Campo* foco = nullptr;
+                for (Campo* c : campos) if (c->foco) foco = c;
+                if (t->unicode >= '0' && t->unicode <= '9') {
+                    if (foco && foco->buffer.size() < 5) foco->buffer += (char)t->unicode;
+                } else if (t->unicode == 8) {                       // retroceso
+                    if (foco && !foco->buffer.empty()) foco->buffer.pop_back();
+                } else if (t->unicode == 13) {                      // Enter
+                    if (foco) confirmar(*foco); else iniciar = true;
+                }
+            } else if (const auto* m = event->getIf<sf::Event::MouseButtonPressed>()) {
+                if (m->button != sf::Mouse::Button::Left) continue;
+                sf::Vector2f p = w.mapPixelToCoords(m->position);
+
+                for (Campo* c : campos) confirmar(*c);              // valida y quita el foco
+
+                for (int i = 0; i < 3; ++i)
+                    if (dentro(p, X_OPC + 132.f * i, Y_MEM, 120, 38)) {
+                        memMB = MEMS[i];
+                        tamMax.maximo = memMB * 1024;
+                        confirmar(tamMax);
+                    }
+                for (int i = 0; i < 2; ++i)
+                    if (dentro(p, X_OPC + 202.f * i, Y_ALG, 190, 38)) alg = i + 1;
+                for (int i = 0; i < 3; ++i)
+                    if (dentro(p, X_OPC + 132.f * i, Y_VEL, 120, 38)) vel = i + 1;
+
+                for (int i = 0; i < 3; ++i) {
+                    Campo& c = *campos[i];
+                    float y = Y_CAMPO0 + SEP_CAMPO * i;
+                    if      (dentro(p, X_OPC,         y, 36,  38)) moverCampo(c, -1);
+                    else if (dentro(p, X_OPC + 178.f, y, 36,  38)) moverCampo(c, +1);
+                    else if (dentro(p, X_OPC + 42.f,  y, 130, 38)) { c.foco = true; c.buffer.clear(); }
+                }
+                if (dentro(p, INI_X, INI_Y, INI_W, INI_H)) iniciar = true;
+            }
+        }
+
+        if (iniciar) {
+            for (Campo* c : campos) confirmar(*c);
+            bool hayCero = false;
+            for (Campo* c : campos) if (c->valor == 0) hayCero = true;
+            if (hayCero) { intento = true; iniciar = false; }
+        }
+        if (iniciar) {
+            cfg.memoriaKB        = memMB * 1024;
+            cfg.alg              = (Algoritmo)alg;
+            cfg.cuantoSistema    = cuantoSis.valor;
+            cfg.tamMaxProceso    = tamMax.valor;
+            cfg.cuantoMaxProceso = cuantoMax.valor;
+            cfg.velocidadSimi    = velocidadAMs((Velocidad)vel);
+            return true;
+        }
+
+        // ------------------------- dibujo -------------------------
+        w.clear(C_FONDO);
+        sf::Vector2f mp = w.mapPixelToCoords(sf::Mouse::getPosition(w));
+
+        textoCentrado(w, f, "SIMULADOR OS", VENTANA_ANCHO / 2.f, 22, 38, C_ACENTO);
+        textoCentrado(w, f, "Configuración de la simulación", VENTANA_ANCHO / 2.f, 68, 18, C_TENUE);
+        caja(w, 150, 105, 800, 490);
+
+        texto(w, f, "Tamaño de memoria", 175, Y_MEM + 8, 18);
+        for (int i = 0; i < 3; ++i) {
+            float x = X_OPC + 132.f * i;
+            boton(w, f, to_string(MEMS[i]) + " MB", x, Y_MEM, 120, 38, memMB == MEMS[i],
+                  dentro(mp, x, Y_MEM, 120, 38), 17);
+        }
+
+        texto(w, f, "Algoritmo", 175, Y_ALG + 8, 18);
+        const char* nombresAlg[2] = {"Primer Ajuste", "Mejor Ajuste"};
+        for (int i = 0; i < 2; ++i) {
+            float x = X_OPC + 202.f * i;
+            boton(w, f, nombresAlg[i], x, Y_ALG, 190, 38, alg == i + 1, dentro(mp, x, Y_ALG, 190, 38), 17);
+        }
+
+        texto(w, f, "Velocidad de simulación", 175, Y_VEL + 8, 18);
+        const char* nombresVel[3] = {"Lento", "Medio", "Rápido"};
+        for (int i = 0; i < 3; ++i) {
+            float x = X_OPC + 132.f * i;
+            boton(w, f, nombresVel[i], x, Y_VEL, 120, 38, vel == i + 1, dentro(mp, x, Y_VEL, 120, 38), 17);
+        }
+
+        bool parpadeo = std::fmod(reloj.getElapsedTime().asSeconds(), 1.f) < 0.5f;
+        for (int i = 0; i < 3; ++i) {
+            Campo& c = *campos[i];
+            float y = Y_CAMPO0 + SEP_CAMPO * i;
+            texto(w, f, c.etiqueta, 175, y + 8, 18);
+            boton(w, f, "-", X_OPC, y, 36, 38, false, dentro(mp, X_OPC, y, 36, 38), 20);
+            bool falta = intento && c.valor == 0;
+            caja(w, X_OPC + 42.f, y, 130, 38, C_FONDO,
+                 falta ? C_ROJO : (c.foco ? C_ACENTO : C_BORDE), (falta || c.foco) ? 2.f : 1.f);
+            texto(w, f, c.buffer + ((c.foco && parpadeo) ? "|" : ""), X_OPC + 54.f, y + 8, 18);
+            boton(w, f, "+", X_OPC + 178.f, y, 36, 38, false, dentro(mp, X_OPC + 178.f, y, 36, 38), 20);
+            texto(w, f, "(" + to_string(c.minimo) + " - " + to_string(c.maximo) + ")",
+                  X_OPC + 228.f, y + 11, 14, C_TENUE);
+        }
+
+        bool hayCeroAhora = cuantoSis.valor == 0 || tamMax.valor == 0 || cuantoMax.valor == 0;
+        if (!hayCeroAhora) intento = false;
+        if (intento)
+            textoCentrado(w, f, "Escribe un valor mayor a 0 en los campos marcados en rojo",
+                          VENTANA_ANCHO / 2.f, 483, 15, C_ROJO);
+
+        bool hoverIni = dentro(mp, INI_X, INI_Y, INI_W, INI_H);
+        caja(w, INI_X, INI_Y, INI_W, INI_H, hoverIni ? C_ACENTO_HOVER : C_ACENTO, C_ACENTO, 1.f);
+        textoCentrado(w, f, "Iniciar simulación", INI_X + INI_W / 2, INI_Y + 13, 20, C_OSCURO);
+
+        textoCentrado(w, f, "Enter: iniciar   |   Esc: salir   |   Clic en un número para escribirlo",
+                      VENTANA_ANCHO / 2.f, 642, 14, C_TENUE);
+
+        w.display();
+    }
+    return false;
 }
