@@ -1,0 +1,17 @@
+#ifndef INTERFAZ_H
+#define INTERFAZ_H
+
+#include "SimuladorOS.h"
+#include <SFML/Graphics.hpp>
+
+constexpr unsigned VENTANA_ANCHO = 1100;
+constexpr unsigned VENTANA_ALTO  = 670;
+
+// Panel de la cola Round Robin (coordenadas en la ventana)
+constexpr float COLA_X = 550, COLA_Y = 182, COLA_ANCHO = 540, COLA_ALTO = 230;
+constexpr int   FILAS_COLA = 7;   // filas visibles a la vez
+
+bool cargarFuente(sf::Font& f);
+void dibujar(sf::RenderTarget& w, const sf::Font& f, const Snapshot& s, int desplazaCola);
+
+#endif

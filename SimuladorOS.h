@@ -1,8 +1,17 @@
 #ifndef SIMULADOROS_H
 #define SIMULADOROS_H
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+
 #include <bits/stdc++.h>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 using namespace std;
 
 constexpr int SPLIT_MIN = 32;  // Tamaño mínimo de split (KB)
@@ -25,6 +34,26 @@ struct Config {
     int cuantoMaxProceso = 10; // Cuanto máximo que puede pedir un proceso
     Algoritmo alg = Algoritmo::PRIMER_AJUSTE;
     int velocidadSimi = 1000;      // Velocidad inicial
+};
+
+// ---- NUEVO: copia del estado que usa la interfaz para dibujar ----
+struct Snapshot {
+    int ciclo = 0;
+    Algoritmo alg = Algoritmo::PRIMER_AJUSTE;
+    int cuantoSistema = 0;
+    int memoriaKB = 0;
+    bool hayEjecucion = false;
+    Bloque enEjecucion{0, 0, 0};
+    bool hayEspera = false;
+    Bloque enEspera{0, 0, 0};
+    vector<Bloque> bloques;       // memoria completa (procesos y huecos)
+    vector<Bloque> cola;          // cola Round Robin (siguiente -> último)
+    vector<string> eventos;       // eventos del último ciclo
+    double ocupacion = 0;         // %
+    int huecos = 0;
+    int terminados = 0;
+    bool pausa = false;
+    int velocidadMs = 0;
 };
 
 string aTexto(const Bloque& b);
@@ -55,7 +84,7 @@ struct Control {
     atomic<bool> salir{false};
 };
 
-void hiloComandos(Control& c);
+void hiloComandos(Control& c);   // ya no se usa con la GUI (el teclado lo lee la ventana)
 
 class Simulador {
     Config cfg;
@@ -66,6 +95,13 @@ class Simulador {
     int siguienteId = 1;
     int ciclo = 0;
     mt19937 rng{random_device{}()};
+
+    // ---- NUEVO: estado para la interfaz ----
+    mutable mutex mtx;               // protege todo el estado de la simulación
+    vector<string> eventos;          // eventos del ciclo actual
+    bool hayEjec = false;            // hubo un proceso en ejecución este ciclo
+    Bloque ejecutando{0, 0, 0};      // copia del proceso atendido (antes de ejecutar)
+    bool esperando = false;          // el proceso pendiente no cupo
 
     // Estadísticas
     int terminados = 0;
@@ -84,11 +120,12 @@ public:
     void ejecutarCiclo();
     void correr();
     void estadisticas() const;
+    Snapshot obtenerSnapshot() const;   // NUEVO: lo llama el hilo de la ventana
 };
 
 int leerEntero(const string& msg, int lo, int hi);
 string repetir(const string& s, int n);
-int velocidadAMS(Velocidad);
+int velocidadAMs(Velocidad);
 Config configurar();
 
 #endif

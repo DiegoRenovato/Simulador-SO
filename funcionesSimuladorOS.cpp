@@ -86,6 +86,7 @@ void Memoria::imprimir() const {
     cout << "\n";
 }
 
+// (Ya no se usa con la GUI: la ventana lee el teclado directamente)
 void hiloComandos(Control& c) {
     string linea;
     while (!c.salir && getline(cin, linea)) {
@@ -122,11 +123,15 @@ void Simulador::entrarProceso() {
     auto it = mem.asignar(pendiente, cfg.alg);
     if (it != mem.bloques.end()) {
         cout << "\nEntra Proceso " << aTexto(*it) << "\n";
+        eventos.push_back("Entra Proceso " + aTexto(*it));          // NUEVO
+        esperando = false;                                          // NUEVO
         colaRR.push_back(it);          // entra a la cola de listos
         pendiente = generarProceso();
     } else {
         cout << "\nProceso " << aTexto(pendiente)
              << " en espera (no hay hueco suficiente)\n";
+        eventos.push_back("Proceso " + aTexto(pendiente) + " en espera (sin hueco)"); // NUEVO
+        esperando = true;                                           // NUEVO
     }
     mem.imprimir();
 }
@@ -136,12 +141,15 @@ void Simulador::entrarProceso() {
 void Simulador::planificar() {
     if (colaRR.empty()) {
         cout << "CPU ociosa\n";
+        hayEjec = false;                                            // NUEVO
         return;
     }
 
     auto actual = colaRR.front();      // toma el primero de la cola
     colaRR.pop_front();
     cout << "Atendiendo proceso " << aTexto(*actual) << "\n";
+    ejecutando = *actual;              // NUEVO: copia para la interfaz
+    hayEjec = true;                    // NUEVO
 
     int usado = min(cfg.cuantoSistema, actual->cuanto);  // ejecuta un cuanto
     actual->cuanto -= usado;
@@ -152,12 +160,14 @@ void Simulador::planificar() {
 
     if (actual->cuanto == 0) {                            // terminó
         cout << "Descargando proceso " << aTexto(*actual) << "\n";
+        eventos.push_back("Descargando Proceso " + aTexto(*actual));   // NUEVO (antes de descargar)
         terminados++;
         sumaTurnaround += ciclo - actual->creado + 1;
         mem.descargar(actual);        // libera memoria (se vuelve hueco)
         mem.imprimir();
         if (mem.condensar()) {
             cout << "Condensando huecos\n";
+            eventos.push_back("Condensando huecos");                   // NUEVO
             mem.imprimir();
         }
     } else {
@@ -166,6 +176,8 @@ void Simulador::planificar() {
 }
 
 void Simulador::ejecutarCiclo() {
+    lock_guard<mutex> lk(mtx);         // NUEVO: la GUI no lee mientras se modifica
+    eventos.clear();                   // NUEVO
     ciclo++;
 
     entrarProceso();   // 1) memoria
@@ -174,10 +186,29 @@ void Simulador::ejecutarCiclo() {
     double ocup = 100.0 * mem.ocupado() / mem.total;
     sumaOcupacion += ocup;
     ocupacionMax = max(ocup, ocupacionMax);
-    //cout << fixed << setprecision(1) << "Ocupación de memoria: " << ocup
-      //   << "% | Terminados: " << terminados
-        // << " | ([+] rápido [-] lento [p] pausa [q] salir) + [Enter]\n";
-         
+}
+
+// NUEVO: copia del estado, segura para leer desde otro hilo
+Snapshot Simulador::obtenerSnapshot() const {
+    lock_guard<mutex> lk(mtx);
+    Snapshot s;
+    s.ciclo = ciclo;
+    s.alg = cfg.alg;
+    s.cuantoSistema = cfg.cuantoSistema;
+    s.memoriaKB = mem.total;
+    s.hayEjecucion = hayEjec;
+    s.enEjecucion = ejecutando;
+    s.hayEspera = esperando;
+    s.enEspera = pendiente;
+    s.bloques.assign(mem.bloques.begin(), mem.bloques.end());
+    for (auto it : colaRR) s.cola.push_back(*it);
+    s.eventos = eventos;
+    s.ocupacion = 100.0 * mem.ocupado() / mem.total;
+    for (const auto& b : mem.bloques) if (b.esHueco()) s.huecos++;
+    s.terminados = terminados;
+    s.pausa = ctl.pausa.load();
+    s.velocidadMs = ctl.velocidadSimi.load();
+    return s;
 }
 
 void Simulador::correr() {
@@ -262,11 +293,6 @@ Config configurar() {
     cout << "Velocidad de Simulación: \n1) Lento \n2) Medio \n3) Rapido \n";
     c.velocidadSimi = velocidadAMs((Velocidad)leerEntero("Elige" , 1, 3));
     cin.ignore(10000, '\n');
-    cout << "\n╔" << repetir("═", 77) << "╗\n";
-    cout << "║ [s] Salir\t";
-    cout << "[p] Pausa\t";
-    cout << "[+] Aumentar velocidad\t";
-    cout << "[-] Reducir velocidad ║\n";
-    cout << "╚" << repetir("═", 77) << "╝\n";
+    cout << "\nAbriendo ventana... controles: [P] Pausa  [S] Salir  [+/-] Velocidad\n";
     return c;
 }
