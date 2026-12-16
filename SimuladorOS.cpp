@@ -66,7 +66,8 @@ int main() {
             int maxDesplaza = max(0, (int)snap.cola.size() - FILAS_COLA);
             desplazaCola = max(0, min(desplazaCola, maxDesplaza));   // evita pasarse de los límites
 
-            dibujar(window, fuente, snap, desplazaCola);
+            sf::Vector2f raton = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+        dibujar(window, fuente, snap, desplazaCola, raton);
             window.display();
         }
 
